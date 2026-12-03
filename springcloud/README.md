@@ -12,7 +12,7 @@
 | MyBatis-Plus | 20 | ✅ 完成（01 总览 + 02 Wrapper 精讲） |
 | Docker | 14 | ✅ 完成（03 基础与实战） |
 | 微服务（服务拆分/网关/Nacos/OpenFeign） | ~40 | 🔄 进行中（Nacos + OpenFeign ✅，网关 + 配置中心 ✅） |
-| 服务保护（Sentinel/雪崩/Seata） | ~25 | ⏳ 未开始 |
+| 服务保护（Sentinel/雪崩/Seata） | ~25 | 🔄 进行中（Sentinel 快速入门 · 请求限流 · 线程隔离 ✅） |
 | 消息队列（RabbitMQ） | ~30 | ⏳ 未开始 |
 | Elasticsearch | ~25 | ⏳ 未开始 |
 | 面试篇 | ~17 | ⏳ 未开始 |
@@ -28,6 +28,7 @@
 | [03 - Docker 基础与实战](./03-Docker.md) | **Docker = 镜像(类) / 容器(对象) / 仓库(中央仓库) 一物三态**，不是 VM（共享内核·7.8MB vs GB 级）；镜像**只读分层 + CoW**（`docker history` 实测 RUN/COPY/ADD 生成真实层、ENV/WORKDIR/CMD 只是元数据层）；**`CMD` 会被 `run` 后参数整条替换**（实测报 `exec: "a": not found`）→ 传参必须 `ENTRYPOINT`；分层缓存「某层变则其下全失效」→ 越稳定越靠前、多阶段构建砍体积；**数据卷三选**（bind/volume/tmpfs）——**容器删了可写层就没了**，数据库一律挂卷；**🔴 UID 权限坑实测**：容器内 UID = 宿主 UID（无 userns-remap），root 容器写出的文件属主是 root → 后续非 root 读写 Permission denied；网络四模式 + `-p 宿主:容器` + 自定义网络**容器名即 DNS**（服务发现原型）；Compose 声明式编排（`depends_on` 只保证启动顺序不等于就绪）；**国内镜像源实测**（老 registry-mirrors 全废、`dockerproxy.net` 可用）；**排障实录：下载插件「退出码 0 但文件是假的」**；12 条踩坑 + 速查表 | 2026-11-21 |
 | [04 - Nacos 注册中心与 OpenFeign](./04-Nacos与OpenFeign.md) | **Nacos = 会自我更新的电话簿，Feign = 声明式拨号器**；**注册中心的价值不是「存地址」而是「让地址集合自动保鲜」**（人工维护列表永远是腐烂快照）；五层模型 Namespace→Group→Service→Cluster→Instance 是**正交隔离维度**；**临时实例 vs 持久实例**两套生死机制（临时 5s 心跳 / 15s 不健康 / 30s 摘除；持久由服务端探活、客户端改不了健康状态）→ **🔴 同一服务不能混用两种类型：脏数据会让正常启动的 Spring 服务 `register failed` + 容器启动失败**（伪装成代码 bug）；**四条独立时间线**（注册 / 心跳 / 服务端推送 / 30s 兜底拉取）——★实测 `kill -9` 后 **2s 内摘除**（gRPC 断连触发推送）证明 2.x 是**推模式准实时**，但**网络分区才是真场景**（连接看似半开 → 退回 15s 心跳超时，流量打黑洞）；★新实例上线 **10s 内即被分发**；Feign 三步 `@EnableFeignClients` → `@FeignClient(name="user-service")` → 注入即用（**接口里永不出现 IP/端口**）；**`spring-cloud-starter-loadbalancer` 必须显式引**（2020 后 Ribbon 移除）；实测两实例**严格轮询**；**Feign 日志要两处齐开**（`logger-level` + 包级别 debug）；默认 `HttpURLConnection` **无连接池**；**权重 / enabled 灰度不发版但要等客户端刷新周期**（实测降权重后 20 次仍 10:10、下线后 20/20 全走存活节点、恢复后 3:3）；`healthy` / `enabled` / `weight` 三个独立开关别用错；10 条踩坑 + 速查表 | 2026-11-25 |
 | [05 - 网关 Gateway·路由·登录校验·配置中心](./05-Gateway网关与配置中心.md) | **网关 = 唯一入口（南北向）**：Route(id+uri+predicates+filters) / Predicate 决定「走不走」 / Filter 决定「怎么改」；`lb://` 接 Nacos 负载均衡；**Netty+WebFlux 全程禁止 `.block()`**；DiscoveryLocator 服务发现路由（生产建议关）；`StripPrefix`/`AddResponseHeader` 实测；**GlobalFilter 统一鉴权**（白名单 + JWT 无状态 + 塞 `user-info` 头给下游，`getOrder()=-1` 必须早于 StripPrefix）；配置中心 `spring.config.import` 新式接入 + 共享配置覆盖本地；**动态路由三件套 RouteDefinitionWriter + save + `RefreshRoutesEvent`（漏发事件=不生效）**；**五大真坑**：`@PostConstruct` 写路由自锁卡死（改 `ApplicationReadyEvent`）·删除路由内存残留（维护 id 集合主动删）·delete 不存在 id 喷 503 噪音·静态动态混用复活·**`spring.config.import` 模式 refresh 不重建 PropertySource 导致热更新「看起来没生效」（改 Nacos 原生 addListener + volatile）**；11 条踩坑速查 | 2026-12-02 |
+| [06 - Sentinel 快速入门 · 请求限流 · 线程隔离](./06-Sentinel快速入门与限流.md) | **Sentinel = 给每个接口装独立电表 + 独立闸刀**（先统计 QPS/线程数/RT/异常，再按规则放行/拒绝/熔断）；核心概念 资源·规则·Entry，**Slot 责任链**（NodeSelector→ClusterNodeBuilder→Statistic→Flow→Degrade→System，与 MyBatis 拦截链/Gateway Filter 同套路）；**三个必改配置**：`transport.port`（同机多服务必须错开 8719/8720）·`eager:true`（默认懒加载，控制台完全看不到服务）·`web-context-unify:true`（路径归一 `/order/1`→`/order/{id}`）；**🔴 包名坑**：`BlockExceptionHandler` 在 `...spring.webmvc.callback`（jar 名叫 `-6x-adapter` 但包名没有 v6x，`javap` 验证过），参数是 `jakarta.servlet`；**限流两维**：QPS（保护处理能力）vs 并发线程数（保护线程池，下游慢时唯一有效）；三种流控效果 快速失败/预热 Warm Up/排队 RateLimiter；★实测 QPS=3：同秒 10 并发 3 过 7 拦、**下一秒仍全 429**（窗口未滑动，不是 bug）、2QPS 全过、5 个打 3 过 2 拦；**线程隔离 = 信号量隔离**（Sentinel 不创建线程只计数，官方原话；Hystrix 是线程池隔离）——★实测 5 个 hold/2000 只过 2 个，**同时快接口完全不受影响**（这才是隔离的意义：不是限总量而是防传染），🔴 快接口打不出线程限流效果（线程用完立刻释放）；熔断器三态 **CLOSED→OPEN→HALF_OPEN→CLOSED** 全链路实测（慢调用 RT>200ms 50% → 熔断后请求耗时从 400ms 降到 **8ms 秒拒**；半开探测「慢请求 → 回 OPEN」「快请求 → 回 CLOSED」）；异常比例熔断触发值 0.8、**熔断前业务异常原样冒 500**（Sentinel 只记账不改响应）；熔断**按资源隔离**（err 熔断时 `/order/1` 仍 200）；规则三来源取舍 → **生产必须 Nacos 持久化**（控制台默认内存存储，重启即丢）；10 条踩坑速查 | 2026-12-03 |
 
 ---
 
@@ -43,3 +44,6 @@
 - **临时实例 vs 持久实例 = 两种生死观**：临时实例靠客户端心跳（进程活它就活），持久实例靠服务端探活（地址固定、不归注册中心管生死）；两者**不能在同一服务里混用**
 - **Feign 的意义是把 HTTP 调用降级成接口调用**：`@FeignClient(name=服务名)` 一行完成「查地址 + 负载均衡 + 发请求 + 反序列化」，接口里出现 IP 就说明退化了
 - 后面**网关（Gateway）**要用 Nacos 做服务发现，**Sentinel** 要用 Nacos 做规则持久化 —— 这一模块是后续所有模块的地基
+
+- **限流管「这一秒进多少」· 熔断管「下游还值不值得调」· 隔离管「谁出事别连累我」**：三者是三个不同故障模式的三把刀，不是替代关系
+- **线程隔离 ≠ 限制总量**：它的价值在于**防止一个慢依赖把整个线程池吃光**（慢接口线程被占死时，快接口仍 200 —— 这是 QPS 限流做不到的）
