@@ -306,3 +306,81 @@ GET /hotel/_search
 - 这两个层合起来 = 项目里「**酒店搜索**」的全部：用户输关键词 → `bool+match` 搜名过滤城市 → `sort` 按价格/分数 → `from/size` 翻页 → `highlight` 标红 → 右侧筛选项 `aggs` 出「品牌分布/城市分布」。
 - 下一步就是把这套 DSL 接到项目里（**搜索服务 + 数据同步**：数据库酒店数据同步进 ES 是主流收尾场景）。聚合还会在「**数据统计/仪表盘**」里反复出现。
 - 底层心法：**`bool` 之于 ES ≈ `Wrapper` 之于 MyBatis-Plus —— 都是「把多个条件拼成一个可组合的查询树」**；`aggs` 之于 ES ≈ `GROUP BY` 之于 SQL 且是**可嵌套的**。
+
+---
+
+## 补充：JavaRestClient 查询 + 聚合（P135–P141）与 ES 模块收尾
+
+> 前文 P129–P134 讲的是 **DSL 层**（可直接在 Kibana/curl 打），这一段讲 **Java 层怎么把这些 DSL 拼出来**。
+> 结论先给：**Java 客户端没有"另一种查询"，只是把 JSON 换成了代码**——结构一一对应。
+
+### 1. 快速入门骨架（P135）
+
+```
+1. 构建 SearchRequest（指定索引）
+2. 构建请求体 SearchSourceBuilder：query / from+size / sort / highlight / aggs
+3. 塞进 request.source(...) → client.search(request, RequestOptions.DEFAULT)
+4. 解析 SearchResponse：hits.total / hits.hits / aggregation / suggest
+```
+
+⚠️ 与 `match` 单条文档不同，**搜索结果不会自动抛异常**：查询失败要看 `response` 和 status。
+
+### 2. 构建查询条件（P136）
+
+| DSL | Java |
+|-----|------|
+| `{"query":{"match_all":{}}}` | `new MatchAllQueryBuilder()` |
+| `match` | `new MatchQueryBuilder("name","酒店")` |
+| `term` | `new TermQueryBuilder("city","北京")` |
+| `range` | `RangeQueryBuilder.range("price").gte(1000).lte(3000)` |
+| `bool.must` | `new BoolQueryBuilder().must(...)` |
+| `bool.filter` | `.filter(...)`（**同样要不计分就放 filter**） |
+
+**代码里最要命的不是语法，是「语法写错不报错」**——`QueryBuilders.matchQuery("namexx", ...)`
+
+### 3. 排序分页 + 高亮（P137–P138）
+
+- 排序：`source.sort("price", SortOrder.ASC)`；要保住相关性分必须显式加 `SortBuilders.scoreSort()`
+- 分页：`source.from(0).size(10)`；⚠️ **`from+size` 一旦 >10000 直接 400**，服务层要在 `size` 上做校验
+- 高亮：`HighlightBuilder().field("name").preTags("<em>").postTags("</em>")`
+  - Java 侧拿结果：`hit.getHighlightFields().get("name").fragments()[0].string()`
+  - ⚠️ 只有 `match` 这类会分词的查询才有高亮片段；`term` 查出来是空的
+
+### 4. 聚合 Java 实现（P139–P141）
+
+```
+// 按城市分桶 + 求平均价
+TermsAggregationBuilder byCity = AggregationBuilders.terms("by_city").field("city.keyword").size(10)
+        .subAggregation(AggregationBuilders.avg("avg_price").field("price"));
+source.aggregation(byCity);
+source.size(0);            // ★ 聚合照抄 DSL 那条：size 0 只要统计不要文档
+
+// 读结果
+Terms byCityAgg = response.getAggregations().get("by_city");
+for (Terms.Bucket b : byCityAgg.getBuckets()) {
+    Avg avg = b.getAggregations().get("avg_price");
+    // b.getKeyAsString() / b.getDocCount() / avg.getValue()
+}
+```
+
+要点：
+- 聚合**只算 query 命中的那部分**（先查再 GROUP BY）→ 过滤条件写进 `query` 也就是会影响聚合结果，这是特性不是 bug
+- Java 侧一遇 text 字段聚合一样炸 `Fielddata is disabled`，要改用 `field.keyword`
+- 聚合结果取出来要**按名字取**（`get("by_city")`），名字写错是 `null` + NPE（DSL 里名字写错则不会报错，只是拿不到）
+
+### 5. ES 模块（P114–P141，共 28 集）收尾
+
+| 阶段 | 集数 | 笔记 |
+|------|------|------|
+| ES 基础：安装 / 倒排索引 / IK / Mapping / 文档 CRUD / JavaRestClient | P114–P128 | 11 |
+| DSL 查询 / 排序分页 / 高亮 / 聚合 + Java 客户端实现 | P129–P141 | 12（含本节补 P135–P141） |
+
+⚠️ **本课程 ES 章节到 P141 结束，P142 直接进入 Redis 面试篇**——没有「数据同步 MySQL→ES」「酒店搜索实战」这两章（那是黑马另一门 ES 实战项目的内容，不在 BV1S142197x7 里）。
+
+### 6. 踩坑速查（本节新增）
+
+1. Java 查询「结果不对」先打印 `request.source().toString()` 看真正发出的 DSL——**90% 是拼错字段名/少了 filter**
+2. `getBuckets()` 返回空 = 该字段是 text 或映射错了（不是聚合写错）
+3. 高亮结果不在 `_source` 里，要单独从 `getHighlightFields()` 取
+4. `SearchResponse` 的 `hits.total.value` 默认只给到 10000（`track_total_hits` 未开），统计总数要 `trackTotalHits(true)`
+5. 分页深了性能差，生产优先 `search_after`

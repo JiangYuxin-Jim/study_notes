@@ -14,8 +14,8 @@
 | 微服务（服务拆分/网关/Nacos/OpenFeign） | ~40 | 🔄 进行中（Nacos + OpenFeign ✅，网关 + 配置中心 ✅） |
 | 服务保护（Sentinel/雪崩/Seata） | ~25 | ✅ 完成（限流·隔离·熔断 ✅ + Feign 降级 + Seata XA/AT ✅） |
 | 消息队列（RabbitMQ） | ~30 | ✅ 入门(08) + 可靠性(09) + 业务改造与延迟消息(10)，MQ 高级全部完成 |
-| Elasticsearch | ~25 | 🔄 进行中（11 基础：倒排索引·IK·索引库操作·RestClient ✅ / 12 搜索进阶：bool·sort·分页·高亮·聚合 ✅） |
-| 面试篇 | ~17 | ⏳ 未开始 |
+| Elasticsearch | 28 | ✅ 完成（11 基础：倒排索引·IK·索引库操作·RestClient / 12 搜索进阶：bool·sort·分页·高亮·聚合 + JavaRestClient 查询·聚合；P114–P141 全部学完） |
+| 面试篇 | 30 | ⏳ 未开始（P142–P171：Redis 面试 16 集 + 微服务面试 13 集） |
 
 ---
 
